@@ -1,18 +1,20 @@
-#install.packages(c("rpart", "rpart.plot", "e1071", "randomForest", "tm", "pROC", "corrplot"))
+#install.packages(c("rpart", "rpart.plot", "e1071", "randomForest", "tm", "corrplot","caret","wordcloud"))
+
 library(tm)            # text cleaning, word counts
 library(rpart)         # decision tree (lab 8)
 library(rpart.plot)    # drawing the tree (lab 8)
 library(e1071)         # Naive Bayes (lab 7) and SVM
 library(randomForest)  # Random Forest
-library(pROC)          # ROC curve / AUC
 library(corrplot)
+library(caret)
+library(wordcloud)
+
 news <- read.csv("news.csv", stringsAsFactors = FALSE, na.strings = "")
 dim(news)                 # rows and columns
 names(news)[1:6]          # first 6 column names
 str(news[, 1:4])          # type of each column
 colSums(is.na(news[, 1:4]))   # how many missing values in each column
 
-table(news$label == "FAKE" | news$label == "REAL")   # how many rows have a correct label
 
 news <- news[, c("title", "text", "label")]
 dim(news)
@@ -20,6 +22,8 @@ dim(news)
 # make the label consistent: remove extra spaces and make it upper case
 news$label <- trimws(news$label)    # " FAKE " → "FAKE"
 news$label <- toupper(news$label)   # "fake", "Fake" → "FAKE"
+
+table(news$label == "FAKE" | news$label == "REAL")   # how many rows have a correct label
 
 # remove broken rows (their label is not FAKE or REAL)
 news <- news[news$label %in% c("FAKE", "REAL"), ]
@@ -47,11 +51,11 @@ dim(news)
 # step 9: make the label a factor (needed for classification models)
 news$label <- as.factor(news$label)
 str(news)
-table(news$label)              # FAKE 3054  REAL 2979
+table(news$label)              # FAKE 3059  REAL 2979
 
 # step 10: final check
 colSums(is.na(news))           # 0 0 0
-dim(news)                      # 6033 3
+dim(news)                      # 6038 3
 prop.table(table(news$label))  # FAKE 0.506  REAL 0.494  → balanced
 
 # ---------------- PART 2: FEATURE ENGINEERING ----------------
@@ -103,8 +107,8 @@ head(freq, 10)
 
 # 6) turn it into a data frame and give the columns safe names
 words <- as.data.frame(as.matrix(dtm))
-colnames(words) <- paste0("w_", colnames(words))   # "trump" → "w_trump"
-dim(words)                             # 6033 1186
+colnames(words) <- paste0("w_", colnames(words))   # "trump" → "w_trump"     // 3shan fih klmat mhgoza fi el R
+dim(words)                             # 6038 1186
 
 
 # ---- correlation ----
@@ -135,3 +139,115 @@ par(mar = c(5, 9, 3, 1))
 barplot(top, horiz = TRUE, las = 1, col = ifelse(top > 0, "red", "green"),
         main = "Words linked to FAKE (red) and REAL (green)", xlab = "correlation")
 par(mar = c(5, 4, 4, 2))
+
+
+# ---------------- PART 3: FINAL DATA + SPLIT ----------------
+# combine label + number features + word features
+data <- cbind(news[, c("label", "title_words", "text_words", "title_caps",
+                       "exclamation", "question")], words)
+dim(data)                     # 6038 rows, 1192 columns
+
+# 80% train, 20% test
+set.seed(123)                 # so the split is the same every time
+idx   <- sample(1:nrow(data), 0.8 * nrow(data))
+train <- data[idx, ]
+test  <- data[-idx, ]
+
+dim(train); dim(test)
+prop.table(table(train$label))   # still balanced?
+prop.table(table(test$label))
+
+# evaluate any model with the ready confusionMatrix
+evaluate <- function(pred, actual, name) {
+  cm <- confusionMatrix(pred, actual, positive = "FAKE", mode = "everything")
+  print(cm)                                   # full output for the report
+  data.frame(Model     = name,
+             Accuracy  = round(cm$overall["Accuracy"], 3),
+             Precision = round(cm$byClass["Precision"], 3),
+             Recall    = round(cm$byClass["Recall"], 3),
+             F1        = round(cm$byClass["F1"], 3),
+             row.names = NULL)
+}
+
+# ---- MODEL 1: Naive Bayes (lab 7) ----
+nb_model <- naiveBayes(label ~ ., data = train)
+nb_pred  <- predict(nb_model, test)
+nb_res   <- evaluate(nb_pred, test$label, "Naive Bayes")
+
+# ---- MODEL 2: Decision Tree (lab 8) ----
+dt_model <- rpart(label ~ ., data = train, method = "class")
+dt_pred  <- predict(dt_model, test, type = "class")
+dt_res   <- evaluate(dt_pred, test$label, "Decision Tree")
+rpart.plot(dt_model)
+
+# ---- MODEL 3: Random Forest ----
+set.seed(123)
+rf_model <- randomForest(label ~ ., data = train, ntree = 100)
+rf_pred  <- predict(rf_model, test)
+rf_res   <- evaluate(rf_pred, test$label, "Random Forest")
+
+# ---- MODEL 4: SVM ----
+svm_model <- svm(label ~ ., data = train, kernel = "linear")
+svm_pred  <- predict(svm_model, test)
+svm_res   <- evaluate(svm_pred, test$label, "SVM")
+
+# ---- compare all models ----
+results <- rbind(nb_res, dt_res, rf_res, svm_res)
+results
+
+# bar chart of accuracy for each model
+par(mar = c(5, 4, 4, 2))
+bp <- barplot(results$Accuracy, names.arg = results$Model,
+              col = c("orange", "skyblue", "darkgreen", "purple"),
+              ylim = c(0, 1), main = "Model Accuracy Comparison", ylab = "Accuracy")
+text(bp, results$Accuracy + 0.04, labels = results$Accuracy)   # write the value above each bar
+
+
+# ---------------- FEATURE IMPACT ----------------
+num_cols  <- c("title_words", "text_words", "title_caps", "exclamation", "question")
+word_cols <- colnames(words)
+
+set.seed(123)
+# 1) number features only
+rf_num  <- randomForest(x = train[, num_cols], y = train$label, ntree = 100)
+num_res <- evaluate(predict(rf_num, test[, num_cols]), test$label, "Numbers only")
+
+# 2) word features only
+rf_word  <- randomForest(x = train[, word_cols], y = train$label, ntree = 100)
+word_res <- evaluate(predict(rf_word, test[, word_cols]), test$label, "Words only")
+
+# 3) both (we already have it)
+both_res <- rf_res
+both_res$Model <- "Numbers + Words"
+
+impact <- rbind(num_res, word_res, both_res)
+impact
+
+bp <- barplot(impact$Accuracy, names.arg = impact$Model,
+              col = c("tomato", "steelblue", "darkgreen"), ylim = c(0, 1),
+              main = "Impact of Features (Random Forest)", ylab = "Accuracy")
+text(bp, impact$Accuracy + 0.04, labels = impact$Accuracy)
+
+# ---------------- EXTRA PLOTS ----------------
+# 1) most important features in Random Forest
+varImpPlot(rf_model, n.var = 15, main = "Top 15 Important Features")
+
+# 2) word clouds: FAKE vs REAL
+
+fake_freq <- sort(colSums(words[news$label == "FAKE", ]), decreasing = TRUE)
+real_freq <- sort(colSums(words[news$label == "REAL", ]), decreasing = TRUE)
+names(fake_freq) <- sub("w_", "", names(fake_freq))   # remove the "w_"
+names(real_freq) <- sub("w_", "", names(real_freq))
+
+par(mfrow = c(1, 2))                                   # two plots side by side
+wordcloud(names(fake_freq), fake_freq, max.words = 80, colors = "red")
+title("FAKE")
+wordcloud(names(real_freq), real_freq, max.words = 80, colors = "darkgreen")
+title("REAL")
+par(mfrow = c(1, 1))
+
+# visualize relations
+barplot(table(news$label), col = c("red", "darkgreen"), main = "FAKE vs REAL")
+hist(news$text_words, breaks = 50, col = "skyblue", main = "Words per article",xlab="text words")
+boxplot(text_words ~ label, data = news, col = c("red", "darkgreen"),
+        main = "Article length by label", outline = FALSE)
