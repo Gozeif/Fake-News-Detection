@@ -1,9 +1,9 @@
 #install.packages(c("rpart", "rpart.plot", "e1071", "randomForest", "tm", "corrplot","caret","wordcloud"))
 
 library(tm)            # text cleaning, word counts
-library(rpart)         # decision tree (lab 8)
-library(rpart.plot)    # drawing the tree (lab 8)
-library(e1071)         # Naive Bayes (lab 7) and SVM
+library(rpart)         # decision tree
+library(rpart.plot)    # drawing the tree
+library(e1071)         # Naive Bayes and SVM
 library(randomForest)  # Random Forest
 library(corrplot)
 library(caret)
@@ -20,8 +20,8 @@ news <- news[, c("title", "text", "label")]
 dim(news)
 
 # make the label consistent: remove extra spaces and make it upper case
-news$label <- trimws(news$label)    # " FAKE " → "FAKE"
-news$label <- toupper(news$label)   # "fake", "Fake" → "FAKE"
+news$label <- trimws(news$label)
+news$label <- toupper(news$label)
 
 table(news$label == "FAKE" | news$label == "REAL")   # how many rows have a correct label
 
@@ -80,7 +80,7 @@ Q1 <- quantile(news$title_caps, 0.25)
 Q3 <- quantile(news$title_caps, 0.75)
 upper <- Q3 + 1.5 * (Q3 - Q1)
 outliers <- news$title_caps > upper
-sum(outliers)                       # 228
+sum(outliers)
 table(news$label[outliers])         # almost all FAKE → outliers are useful, keep them
 # word features: count how many times each common word appears in each article
 
@@ -88,18 +88,18 @@ table(news$label[outliers])         # almost all FAKE → outliers are useful, k
 corpus <- VCorpus(VectorSource(news$text))
 
 # 2) clean the text
-corpus <- tm_map(corpus, content_transformer(tolower))      # "Trump" → "trump"
+corpus <- tm_map(corpus, content_transformer(tolower))
 corpus <- tm_map(corpus, content_transformer(function(x) gsub("[^a-z ]", " ", x)))  # keep letters only
-corpus <- tm_map(corpus, removeWords, stopwords("english")) # remove "the", "is", "and" ...
-corpus <- tm_map(corpus, stripWhitespace)                   # remove extra spaces
+corpus <- tm_map(corpus, removeWords, stopwords("english"))
+corpus <- tm_map(corpus, stripWhitespace)
 
 # 3) make the word count table (one row per article, one column per word)
 dtm <- DocumentTermMatrix(corpus)
-dtm                                    # ~62,000 different words
+dtm
 
 # 4) keep only words that appear in at least 5% of articles
 dtm <- removeSparseTerms(dtm, 0.95)
-dtm                                    # ~1,186 words
+dtm
 
 # 5) most common words
 freq <- sort(colSums(as.matrix(dtm)), decreasing = TRUE)
@@ -108,7 +108,7 @@ head(freq, 10)
 # 6) turn it into a data frame and give the columns safe names
 words <- as.data.frame(as.matrix(dtm))
 colnames(words) <- paste0("w_", colnames(words))   # "trump" → "w_trump"     // 3shan fih klmat mhgoza fi el R
-dim(words)                             # 6038 1186
+dim(words)
 
 
 # ---- correlation ----
@@ -145,7 +145,7 @@ par(mar = c(5, 4, 4, 2))
 # combine label + number features + word features
 data <- cbind(news[, c("label", "title_words", "text_words", "title_caps",
                        "exclamation", "question")], words)
-dim(data)                     # 6038 rows, 1192 columns
+dim(data)
 
 # 80% train, 20% test
 set.seed(123)                 # so the split is the same every time
@@ -169,12 +169,12 @@ evaluate <- function(pred, actual, name) {
              row.names = NULL)
 }
 
-# ---- MODEL 1: Naive Bayes (lab 7) ----
+# ---- MODEL 1: Naive Bayes ----
 nb_model <- naiveBayes(label ~ ., data = train)
 nb_pred  <- predict(nb_model, test)
 nb_res   <- evaluate(nb_pred, test$label, "Naive Bayes")
 
-# ---- MODEL 2: Decision Tree (lab 8) ----
+# ---- MODEL 2: Decision Tree ----
 dt_model <- rpart(label ~ ., data = train, method = "class")
 dt_pred  <- predict(dt_model, test, type = "class")
 dt_res   <- evaluate(dt_pred, test$label, "Decision Tree")
@@ -239,12 +239,15 @@ real_freq <- sort(colSums(words[news$label == "REAL", ]), decreasing = TRUE)
 names(fake_freq) <- sub("w_", "", names(fake_freq))   # remove the "w_"
 names(real_freq) <- sub("w_", "", names(real_freq))
 
-par(mfrow = c(1, 2))                                   # two plots side by side
-wordcloud(names(fake_freq), fake_freq, max.words = 80, colors = "red")
+par(mfrow = c(1, 2), mar = c(0, 0, 2, 0))              # two plots side by side
+set.seed(123)
+wordcloud(names(fake_freq), fake_freq, max.words = 25, scale = c(2.5, 0.6),
+          random.order = FALSE, colors = "red")
 title("FAKE")
-wordcloud(names(real_freq), real_freq, max.words = 80, colors = "darkgreen")
+wordcloud(names(real_freq), real_freq, max.words = 25, scale = c(2.5, 0.6),
+          random.order = FALSE, colors = "darkgreen")
 title("REAL")
-par(mfrow = c(1, 1))
+par(mfrow = c(1, 1), mar = c(5, 4, 4, 2))
 
 # visualize relations
 barplot(table(news$label), col = c("red", "darkgreen"), main = "FAKE vs REAL")
