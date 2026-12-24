@@ -176,18 +176,20 @@ s <- as.matrix(news[, c("title_words", "text_words", "title_caps", "exclamation"
 s <- scale(s, colMeans(s[idx, ]), apply(s[idx, ], 2, sd))
 
 x <- cbind(w, s)
-svm_tfidf <- svm(x[idx, ], news$label[idx], kernel = "linear", cost = 0.02, scale = FALSE)
-mean(predict(svm_tfidf, x[-idx, ]) == news$label[-idx])   # 0.900
+svm_tfidf <- svm(x[idx, ], news$label[idx], kernel = "linear", cost = 0.005, scale = FALSE)
+mean(predict(svm_tfidf, x[-idx, ]) == news$label[-idx])   # 0.911
 
+svm2_pred <- predict(svm_tfidf, x[-idx, ])
+svm2_res  <- evaluate(svm2_pred, test$label, "SVM (TF-IDF)")
 
 # ---- compare all models ----
-results <- rbind(nb_res, dt_res, rf_res, svm_res)
+results <- rbind(nb_res, dt_res, rf_res, svm_res, svm2_res)
 results
 
 # bar chart of accuracy for each model
 par(mar = c(5, 4, 4, 2))
 bp <- barplot(results$Accuracy, names.arg = results$Model,
-              col = c("orange", "skyblue", "darkgreen", "purple"),
+              col = c("orange", "skyblue", "darkgreen", "purple", "pink"),
               ylim = c(0, 1), main = "Model Accuracy Comparison", ylab = "Accuracy")
 text(bp, results$Accuracy + 0.04, labels = results$Accuracy)   # write the value above each bar
 
